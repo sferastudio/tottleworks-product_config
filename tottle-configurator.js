@@ -448,6 +448,14 @@
       for (i = 0; i < n; i++) { uv[i * 2] = (ang[i] - amin) / arc; uv[i * 2 + 1] = (pos.getY(i) - ymin) / hh; }
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
+    // Which way does the label's own V run? Generated UVs run up the bottle; many exported models run down it (glTF convention).
+    // Pick the texture orientation to match, so artwork is upright whichever way the 3D file was prepared.
+    var uvA = g.attributes.uv, cov = 0, vm = 0, ym = 0, me, wy = new Float32Array(n);
+    mesh.updateWorldMatrix(true, false); me = mesh.matrixWorld.elements; // height as seen in the scene, in case the file carries its own rotation
+    for (i = 0; i < n; i++) { wy[i] = me[1] * pos.getX(i) + me[5] * pos.getY(i) + me[9] * pos.getZ(i); vm += uvA.getY(i); ym += wy[i]; }
+    vm /= n; ym /= n;
+    for (i = 0; i < n; i++) cov += (uvA.getY(i) - vm) * (wy[i] - ym);
+    mesh.userData.twcFlipV = cov < 0;
     return (arc * (rs / n)) / hh;
   }
   // Model check: tells whoever is adding a GLB what is wrong with it, instead of failing silently.
@@ -563,6 +571,7 @@
         state.cap = first || capKeys[0]; capChoice = false; updateLabels();
       }
       var box = visibleBox(g), size = box.getSize(new THREE.Vector3());
+      if (labelMesh) { var wantFlip = !labelMesh.userData.twcFlipV; if (labelTex.flipY !== wantFlip) { labelTex.flipY = wantFlip; labelTex.dispose(); labelTex.needsUpdate = true; } }
       reportModel(url, inspectModel(g, meshes, size, hasLabel, labelMesh, Object.keys(variants)), true);
       var s = (T.H * U) / (size.y || 1);
       g.scale.setScalar(s);
