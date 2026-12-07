@@ -648,11 +648,12 @@
     var lc = labelCanvas.getContext('2d'), W = labelCanvas.width, H = labelCanvas.height, fs0 = H * 0.16;
     lc.font = '400 ' + fs0 + 'px "IBM Plex Serif", Georgia, serif';
     var tw = lc.measureText(state.text).width || 1;
-    return clamp((fs0 * (W * 0.92 / tw)) / H, 0.04, 0.9);
+    return clamp((fs0 * (W * 0.92 / tw)) / H, 0.04, 0.5); // capped so a very short word never grows taller than the label
   }
+  function keepTextInside() { var h = state.txt.s * 0.62; state.txt.y = clamp(state.txt.y, h, 1 - h); }
   function fitSelected() {
     if (selected === 'art' && artImg) { state.art.s = 1; state.art.ax = (labelSpec.aspect / artAspect()); state.art.x = 0.5; state.art.y = 0.5; }
-    else if (selected === 'text' && state.text && state.text.trim()) { state.txt.fit = true; state.txt.s = fitTextSize(); state.txt.x = 0.5; }
+    else if (selected === 'text' && state.text && state.text.trim()) { state.txt.fit = true; state.txt.s = fitTextSize(); state.txt.x = 0.5; keepTextInside(); }
     drawLabel();
   }
   function box(kind, W, H, ctx) {
@@ -748,7 +749,7 @@
   });
   $('[data-a="remove"]').addEventListener('click', function () { artImg = null; selected = 'text'; drawLabel(); });
   textIn.value = state.text;
-  textIn.addEventListener('input', function () { state.text = textIn.value; selected = 'text'; if (state.txt.fit && state.text.trim()) state.txt.s = fitTextSize(); drawLabel(); });
+  textIn.addEventListener('input', function () { state.text = textIn.value; selected = 'text'; if (state.txt.fit && state.text.trim()) { state.txt.s = fitTextSize(); keepTextInside(); } drawLabel(); });
 
   /* ---------------------------------------------------------------- state → UI */
   var specLine = function () {
