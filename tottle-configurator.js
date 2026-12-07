@@ -214,9 +214,11 @@
         (decoKeys.length ? group('Decoration', 'deco', '<div class="twc-pills" data-g="deco"></div>') : '') +
         (recycledKeys.length ? group('Resin', 'resin', '<div class="twc-pills" data-g="resin"></div>') : '') +
         '<div class="twc-group"><div class="twc-head"><span class="twc-label">Your artwork</span><span class="twc-value" data-art-head>Drag to position</span></div>' +
-          '<canvas class="twc-pad" aria-label="Print area. Drag your artwork or text to position it."></canvas>' +
+          '<canvas class="twc-pad" aria-label="Print area. Drag your artwork or text to position it. Drag the handles to stretch artwork."></canvas>' +
           '<div class="twc-row"><button class="twc-link" type="button" data-a="upload">Upload artwork</button>' +
             '<button class="twc-link" type="button" data-a="remove" disabled>Remove</button>' +
+            '<button class="twc-link" type="button" data-a="fit" disabled>Fit to label</button>' +
+            '<button class="twc-link" type="button" data-a="reset" disabled>Reset shape</button>' +
             '<input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></div>' +
           '<div class="twc-row"><span class="twc-label">Size</span><input class="twc-range" type="range" min="0.12" max="1.1" step="0.01" aria-label="Artwork size"></div>' +
           '<div class="twc-row"><input class="twc-input twc-textline" type="text" maxlength="30" placeholder="Add a line of text (optional)" aria-label="Text line">' +
@@ -639,11 +641,25 @@
     pad.style.width = w + 'px'; pad.style.height = h + 'px';
     labelTex.needsUpdate = true;
   }
+  function artAspect() { return (artImg.naturalWidth || 1) / (artImg.naturalHeight || 1); }
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  // Text size (fraction of label height) at which the line spans ~92% of the label width.
+  function fitTextSize() {
+    var lc = labelCanvas.getContext('2d'), W = labelCanvas.width, H = labelCanvas.height, fs0 = H * 0.16;
+    lc.font = '400 ' + fs0 + 'px "IBM Plex Serif", Georgia, serif';
+    var tw = lc.measureText(state.text).width || 1;
+    return clamp((fs0 * (W * 0.92 / tw)) / H, 0.04, 0.9);
+  }
+  function fitSelected() {
+    if (selected === 'art' && artImg) { state.art.s = 1; state.art.ax = (labelSpec.aspect / artAspect()); state.art.x = 0.5; state.art.y = 0.5; }
+    else if (selected === 'text' && state.text && state.text.trim()) { state.txt.fit = true; state.txt.s = fitTextSize(); state.txt.x = 0.5; }
+    drawLabel();
+  }
   function box(kind, W, H, ctx) {
     if (kind === 'art') {
       if (!artImg) return null;
-      var h = state.art.s * H, w = h * ((artImg.naturalWidth || 1) / (artImg.naturalHeight || 1));
-      if (w > W * 1.2) { w = W * 1.2; h = w / ((artImg.naturalWidth || 1) / (artImg.naturalHeight || 1)); }
+      var h = state.art.s * H, w = h * artAspect() * (state.art.ax || 1);
+      if (w > W * 1.2) w = W * 1.2;
       return { x: state.art.x * W - w / 2, y: state.art.y * H - h / 2, w: w, h: h };
     }
     if (!state.text) return null;
@@ -672,14 +688,29 @@
     paint(p, W, H);
     p.setLineDash([8, 8]); p.lineWidth = 2; p.strokeStyle = 'rgba(120,120,116,.6)'; p.strokeRect(5, 5, W - 10, H - 10);
     var b = box(selected, W, H, p);
-    if (b) { p.setLineDash([]); p.strokeStyle = '#222'; p.lineWidth = 2; p.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12); }
+    if (b) {
+      p.setLineDash([]); p.strokeStyle = '#222'; p.lineWidth = 2; p.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+      if (selected === 'art') handles(b).forEach(function (hd) { p.fillStyle = '#fff'; p.fillRect(hd.x - 9, hd.y - 9, 18, 18); p.strokeRect(hd.x - 9, hd.y - 9, 18, 18); });
+    }
     range.value = state[selected === 'art' ? 'art' : 'txt'].s;
     $('[data-a="remove"]').disabled = !artImg;
+    $('[data-a="fit"]').disabled = selected === 'art' ? !artImg : !(state.text && state.text.trim());
+    $('[data-a="reset"]').disabled = !(artImg && selected === 'art');
   }
-  var drag = null;
+  // Resize handles around the selected artwork: corners scale in proportion, edges stretch one way.
+  function handles(b) {
+    var x0 = b.x - 6, y0 = b.y - 6, x1 = b.x + b.w + 6, y1 = b.y + b.h + 6, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+    return [{ k: 'nw', x: x0, y: y0 }, { k: 'n', x: xm, y: y0 }, { k: 'ne', x: x1, y: y0 }, { k: 'e', x: x1, y: ym },
+      { k: 'se', x: x1, y: y1 }, { k: 's', x: xm, y: y1 }, { k: 'sw', x: x0, y: y1 }, { k: 'w', x: x0, y: ym }];
+  }
+  var drag = null, resize = null;
   pad.addEventListener('pointerdown', function (e) {
     var r = pad.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * pad.width, py = (e.clientY - r.top) / r.height * pad.height;
     var ctx = pad.getContext('2d');
+    if (selected === 'art' && artImg) {
+      var ab = box('art', pad.width, pad.height, ctx), hh = ab && handles(ab).filter(function (hd) { return Math.abs(px - hd.x) <= 22 && Math.abs(py - hd.y) <= 22; })[0];
+      if (hh) { resize = { k: hh.k, cx: state.art.x * pad.width, cy: state.art.y * pad.height, w: ab.w, h: ab.h, s: state.art.s, ax: state.art.ax || 1 }; pad.setPointerCapture(e.pointerId); return; }
+    }
     var hit = ['text', 'art'].filter(function (k) { var b = box(k, pad.width, pad.height, ctx); return b && px >= b.x - 12 && px <= b.x + b.w + 12 && py >= b.y - 12 && py <= b.y + b.h + 12; })[0];
     if (!hit) return;
     selected = hit;
@@ -688,25 +719,36 @@
     pad.setPointerCapture(e.pointerId); drawLabel();
   });
   pad.addEventListener('pointermove', function (e) {
+    if (resize) {
+      var r2 = pad.getBoundingClientRect(), mx = (e.clientX - r2.left) / r2.width * pad.width, my = (e.clientY - r2.top) / r2.height * pad.height;
+      var nw = Math.max(8, 2 * Math.abs(mx - resize.cx) - 12), nh = Math.max(8, 2 * Math.abs(my - resize.cy) - 12), a = state.art, asp = artAspect();
+      if (resize.k.length === 2) { a.s = clamp(resize.s * (nw / resize.w), 0.12, 1.1); }
+      else if (resize.k === 'e' || resize.k === 'w') { a.ax = clamp(nw / (resize.s * pad.height * asp), 0.2, 5); }
+      else { a.s = clamp(nh / pad.height, 0.12, 1.1); a.ax = clamp(resize.w / (a.s * pad.height * asp), 0.2, 5); }
+      drawLabel(); return;
+    }
     if (!drag) return;
     drag.o.x = Math.min(1, Math.max(0, drag.ox + (e.clientX - drag.sx) / drag.w));
     drag.o.y = Math.min(1, Math.max(0, drag.oy + (e.clientY - drag.sy) / drag.h));
     drawLabel();
   });
-  pad.addEventListener('pointerup', function () { drag = null; });
-  range.addEventListener('input', function () { state[selected === 'art' ? 'art' : 'txt'].s = +range.value; drawLabel(); });
+  pad.addEventListener('pointerup', function () { drag = null; resize = null; });
+  pad.addEventListener('pointercancel', function () { drag = null; resize = null; });
+  range.addEventListener('input', function () { var o = state[selected === 'art' ? 'art' : 'txt']; o.s = +range.value; if (o === state.txt) o.fit = false; drawLabel(); });
+  $('[data-a="fit"]').addEventListener('click', fitSelected);
+  $('[data-a="reset"]').addEventListener('click', function () { if (!artImg) return; state.art.s = 0.5; state.art.ax = 1; state.art.x = 0.5; state.art.y = 0.42; drawLabel(); });
   var fileIn = $('input[type="file"]');
   $('[data-a="upload"]').addEventListener('click', function () { fileIn.click(); });
   fileIn.addEventListener('change', function () {
     var f = fileIn.files[0]; if (!f) return;
     if (f.size > 15 * 1024 * 1024) { alert('Please choose an image under 15 MB.'); return; }
     var rd = new FileReader();
-    rd.onload = function () { var im = new Image(); im.onload = function () { artImg = im; selected = 'art'; drawLabel(); }; im.src = rd.result; };
+    rd.onload = function () { var im = new Image(); im.onload = function () { artImg = im; state.art.ax = 1; selected = 'art'; drawLabel(); }; im.src = rd.result; };
     rd.readAsDataURL(f); fileIn.value = '';
   });
   $('[data-a="remove"]').addEventListener('click', function () { artImg = null; selected = 'text'; drawLabel(); });
   textIn.value = state.text;
-  textIn.addEventListener('input', function () { state.text = textIn.value; selected = 'text'; drawLabel(); });
+  textIn.addEventListener('input', function () { state.text = textIn.value; selected = 'text'; if (state.txt.fit && state.text.trim()) state.txt.s = fitTextSize(); drawLabel(); });
 
   /* ---------------------------------------------------------------- state → UI */
   var specLine = function () {
