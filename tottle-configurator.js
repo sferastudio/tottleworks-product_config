@@ -703,13 +703,13 @@
     return [{ k: 'nw', x: x0, y: y0 }, { k: 'n', x: xm, y: y0 }, { k: 'ne', x: x1, y: y0 }, { k: 'e', x: x1, y: ym },
       { k: 'se', x: x1, y: y1 }, { k: 's', x: xm, y: y1 }, { k: 'sw', x: x0, y: y1 }, { k: 'w', x: x0, y: ym }];
   }
-  var drag = null, resize = null;
+  var drag = null, rsz = null;
   pad.addEventListener('pointerdown', function (e) {
     var r = pad.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * pad.width, py = (e.clientY - r.top) / r.height * pad.height;
     var ctx = pad.getContext('2d');
     if (selected === 'art' && artImg) {
       var ab = box('art', pad.width, pad.height, ctx), hh = ab && handles(ab).filter(function (hd) { return Math.abs(px - hd.x) <= 22 && Math.abs(py - hd.y) <= 22; })[0];
-      if (hh) { resize = { k: hh.k, cx: state.art.x * pad.width, cy: state.art.y * pad.height, w: ab.w, h: ab.h, s: state.art.s, ax: state.art.ax || 1 }; pad.setPointerCapture(e.pointerId); return; }
+      if (hh) { rsz = { k: hh.k, cx: state.art.x * pad.width, cy: state.art.y * pad.height, w: ab.w, h: ab.h, s: state.art.s, ax: state.art.ax || 1 }; pad.setPointerCapture(e.pointerId); return; }
     }
     var hit = ['text', 'art'].filter(function (k) { var b = box(k, pad.width, pad.height, ctx); return b && px >= b.x - 12 && px <= b.x + b.w + 12 && py >= b.y - 12 && py <= b.y + b.h + 12; })[0];
     if (!hit) return;
@@ -719,12 +719,12 @@
     pad.setPointerCapture(e.pointerId); drawLabel();
   });
   pad.addEventListener('pointermove', function (e) {
-    if (resize) {
+    if (rsz) {
       var r2 = pad.getBoundingClientRect(), mx = (e.clientX - r2.left) / r2.width * pad.width, my = (e.clientY - r2.top) / r2.height * pad.height;
-      var nw = Math.max(8, 2 * Math.abs(mx - resize.cx) - 12), nh = Math.max(8, 2 * Math.abs(my - resize.cy) - 12), a = state.art, asp = artAspect();
-      if (resize.k.length === 2) { a.s = clamp(resize.s * (nw / resize.w), 0.12, 1.1); }
-      else if (resize.k === 'e' || resize.k === 'w') { a.ax = clamp(nw / (resize.s * pad.height * asp), 0.2, 5); }
-      else { a.s = clamp(nh / pad.height, 0.12, 1.1); a.ax = clamp(resize.w / (a.s * pad.height * asp), 0.2, 5); }
+      var nw = Math.max(8, 2 * Math.abs(mx - rsz.cx) - 12), nh = Math.max(8, 2 * Math.abs(my - rsz.cy) - 12), a = state.art, asp = artAspect();
+      if (rsz.k.length === 2) { a.s = clamp(rsz.s * (nw / rsz.w), 0.12, 1.1); }
+      else if (rsz.k === 'e' || rsz.k === 'w') { a.ax = clamp(nw / (rsz.s * pad.height * asp), 0.2, 5); }
+      else { a.s = clamp(nh / pad.height, 0.12, 1.1); a.ax = clamp(rsz.w / (a.s * pad.height * asp), 0.2, 5); }
       drawLabel(); return;
     }
     if (!drag) return;
@@ -732,8 +732,8 @@
     drag.o.y = Math.min(1, Math.max(0, drag.oy + (e.clientY - drag.sy) / drag.h));
     drawLabel();
   });
-  pad.addEventListener('pointerup', function () { drag = null; resize = null; });
-  pad.addEventListener('pointercancel', function () { drag = null; resize = null; });
+  pad.addEventListener('pointerup', function () { drag = null; rsz = null; });
+  pad.addEventListener('pointercancel', function () { drag = null; rsz = null; });
   range.addEventListener('input', function () { var o = state[selected === 'art' ? 'art' : 'txt']; o.s = +range.value; if (o === state.txt) o.fit = false; drawLabel(); });
   $('[data-a="fit"]').addEventListener('click', fitSelected);
   $('[data-a="reset"]').addEventListener('click', function () { if (!artImg) return; state.art.s = 0.5; state.art.ax = 1; state.art.x = 0.5; state.art.y = 0.42; drawLabel(); });
