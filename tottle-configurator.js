@@ -651,6 +651,13 @@
     labelTex.needsUpdate = true;
   }
   function artAspect() { return (artImg.naturalWidth || 1) / (artImg.naturalHeight || 1); }
+  // Starting placement for a freshly loaded (or reset) artwork: natural proportions, centred high enough to leave room for a text line,
+  // and small enough that even a very wide or very tall image sits inside the label instead of being clipped.
+  function startArt() {
+    var a = state.art;
+    a.ax = 1; a.x = 0.5; a.y = 0.42;
+    a.s = Math.max(0.12, Math.min(0.5, 0.9 * labelSpec.aspect / artAspect()));
+  }
   function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
   // Text size (fraction of label height) at which the line spans ~92% of the label width.
   function fitTextSize() {
@@ -710,8 +717,11 @@
   // Resize handles around the selected artwork: corners scale in proportion, edges stretch one way.
   function handles(b) {
     var x0 = b.x - 6, y0 = b.y - 6, x1 = b.x + b.w + 6, y1 = b.y + b.h + 6, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
-    return [{ k: 'nw', x: x0, y: y0 }, { k: 'n', x: xm, y: y0 }, { k: 'ne', x: x1, y: y0 }, { k: 'e', x: x1, y: ym },
+    var list = [{ k: 'nw', x: x0, y: y0 }, { k: 'n', x: xm, y: y0 }, { k: 'ne', x: x1, y: y0 }, { k: 'e', x: x1, y: ym },
       { k: 'se', x: x1, y: y1 }, { k: 's', x: xm, y: y1 }, { k: 'sw', x: x0, y: y1 }, { k: 'w', x: x0, y: ym }];
+    // Keep every handle on the pad even when the artwork is bigger than the label, so it can always be grabbed and shrunk again.
+    list.forEach(function (hd) { hd.x = clamp(hd.x, 12, pad.width - 12); hd.y = clamp(hd.y, 12, pad.height - 12); });
+    return list;
   }
   var drag = null, rsz = null;
   pad.addEventListener('pointerdown', function (e) {
@@ -746,14 +756,14 @@
   pad.addEventListener('pointercancel', function () { drag = null; rsz = null; });
   range.addEventListener('input', function () { var o = state[selected === 'art' ? 'art' : 'txt']; o.s = +range.value; if (o === state.txt) o.fit = false; drawLabel(); });
   $('[data-a="fit"]').addEventListener('click', fitSelected);
-  $('[data-a="reset"]').addEventListener('click', function () { if (!artImg) return; state.art.s = 0.5; state.art.ax = 1; state.art.x = 0.5; state.art.y = 0.42; drawLabel(); });
+  $('[data-a="reset"]').addEventListener('click', function () { if (!artImg) return; startArt(); drawLabel(); });
   var fileIn = $('input[type="file"]');
   $('[data-a="upload"]').addEventListener('click', function () { fileIn.click(); });
   fileIn.addEventListener('change', function () {
     var f = fileIn.files[0]; if (!f) return;
     if (f.size > 15 * 1024 * 1024) { alert('Please choose an image under 15 MB.'); return; }
     var rd = new FileReader();
-    rd.onload = function () { var im = new Image(); im.onload = function () { artImg = im; state.art.ax = 1; selected = 'art'; drawLabel(); }; im.src = rd.result; };
+    rd.onload = function () { var im = new Image(); im.onload = function () { artImg = im; startArt(); selected = 'art'; drawLabel(); }; im.onerror = function () { alert('That file could not be read as an image. Please use PNG, JPG, SVG or WebP.'); }; im.src = rd.result; };
     rd.readAsDataURL(f); fileIn.value = '';
   });
   $('[data-a="remove"]').addEventListener('click', function () { artImg = null; selected = 'text'; drawLabel(); });
